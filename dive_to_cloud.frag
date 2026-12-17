@@ -2,41 +2,47 @@
 // Original: "Dive to Cloud" by lise (2016-12-18, referred from 4sXGRM)
 // Source: https://www.shadertoy.com/view/ll3SWl
 // License: CC-BY-NC-SA-4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/)
-// Modifications for MarmaladeSkies: wired to native 360-degree Tribes 3D camera ray (vRay),
-// replaced 500-step fixed loop with analytic cloud-slab bounds + adaptive marching + early exit
-// for high FPS, added subtle audio-reactive drift/sun glow and Tribes horizon fog blending.
+// MarmaladeSkies quality 50  (soft clouds: drawn at half the screen resolution, then smoothed)
+// Modifications for MarmaladeSkies: wired to the Tribes camera ray (vRay), steps that grow
+// with distance and stay smaller than the cloud detail they sample, integer hash, a clear
+// bubble around the player, subtle audio reactivity and Tribes horizon fog blending.
 
 vec3 skytop = vec3(0.05, 0.2, 0.5);
 vec3 light = normalize(vec3(0.1, 0.35, 0.9));
-vec2 cloudrange = vec2(0.0, 10000.0);
+
+const float CLOUD_TOP = 10000.0; // the layer spans 0 .. CLOUD_TOP
+const float FAR = 48000.0;
 
 mat3 m = mat3(0.00, 1.60, 1.20, -1.60, 0.72, -0.96, -1.20, -0.96, 1.28);
 
-float hash(float n) {
-    return fract(cos(n) * 114514.1919);
+vec4 hash4(uvec4 n) {
+    n = (n ^ (n >> 15u)) * 2246822519u;
+    n = (n ^ (n >> 13u)) * 3266489917u;
+    return vec4(n ^ (n >> 16u)) * 2.32830644e-10;
 }
 
-float noise(in vec3 x) {
-    vec3 p = floor(x);
+float noise(vec3 x) {
+    ivec3 i = ivec3(floor(x));
     vec3 f = smoothstep(0.0, 1.0, fract(x));
-
-    float n = p.x + p.y * 10.0 + p.z * 100.0;
-
-    return mix(
-        mix(mix(hash(n + 0.0), hash(n + 1.0), f.x),
-            mix(hash(n + 10.0), hash(n + 11.0), f.x), f.y),
-        mix(mix(hash(n + 100.0), hash(n + 101.0), f.x),
-            mix(hash(n + 110.0), hash(n + 111.0), f.x), f.y), f.z);
+    uvec4 xy = uvec4(i.x, i.x + 1, i.x, i.x + 1) * 1597334673u +
+               uvec4(i.y, i.y, i.y + 1, i.y + 1) * 3812015801u;
+    vec4 n = mix(hash4(xy + uint(i.z) * 2798796415u), hash4(xy + uint(i.z + 1) * 2798796415u), f.z);
+    vec2 r = mix(n.xy, n.zw, f.y);
+    return mix(r.x, r.y, f.x);
 }
 
-float fbm(vec3 p) {
+// Octaves finer than the march step fade to their average, otherwise they show as bands.
+float fbm(vec3 p, float stepSize) {
     float f = 0.5000 * noise(p);
     p = m * p;
     f += 0.2500 * noise(p);
+    if (f < 0.28) return f; // clear air: the finer octaves cannot reach the cloud threshold
     p = m * p;
-    f += 0.1666 * noise(p);
+    float w = 1.0 - smoothstep(400.0, 800.0, stepSize);
+    f += 0.1666 * (w > 0.0 ? mix(0.5, noise(p), w) : 0.5);
     p = m * p;
-    f += 0.0834 * noise(p);
+    w = 1.0 - smoothstep(200.0, 400.0, stepSize);
+    f += 0.0834 * (w > 0.0 ? mix(0.5, noise(p), w) : 0.5);
     return f;
 }
 
@@ -52,42 +58,25 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     float time = (iTime * 0.45 + uBassTime * 0.18) + 57.5;
     vec3 campos = camera(time);
 
-    // Analytic intersection with the cloud slab [cloudrange.x, cloudrange.y]
-    // so we march only through the clouds instead of 500 blind steps.
-    float tMin = 0.0;
-    float tMax = 70000.0;
-    if (abs(fragAt.y) > 1e-4) {
-        float t0 = (cloudrange.x - campos.y) / fragAt.y;
-        float t1 = (cloudrange.y - campos.y) / fragAt.y;
-        tMin = max(0.0, min(t0, t1));
-        tMax = min(tMax, max(t0, t1));
-    }
-
     vec4 sum = vec4(0.0);
-    if (tMax > tMin) {
-        const int STEPS = 64;
-        float depth = tMin;
-        float span = tMax - tMin;
-        for (int i = 0; i < STEPS; i++) {
-            float u0 = float(i) / float(STEPS);
-            float u1 = float(i + 1) / float(STEPS);
-            // Mildly quadratic spacing: finer near the camera, still reaches far horizon.
-            depth = tMin + span * (u0 * 0.55 + u0 * u0 * 0.45);
-            float stepScale = ((u1 - u0) * 0.55 + (u1 * u1 - u0 * u0) * 0.45) * (span / 200.0);
-
-            vec3 ray = campos + fragAt * depth;
-            if (cloudrange.x < ray.y && ray.y < cloudrange.y) {
-                float alpha = smoothstep(0.5, 1.0, fbm(ray * 0.00025));
-                if (alpha > 0.001) {
-                    // Compensate opacity for larger adaptive step size vs original 200.0 step.
-                    float aStep = 1.0 - pow(max(1.0 - alpha, 1e-4), clamp(stepScale * 0.25, 0.25, 2.5));
-                    vec3 localcolor = mix(vec3(1.1, 1.05, 1.0), vec3(0.3, 0.3, 0.2), alpha);
-                    aStep = (1.0 - sum.a) * aStep;
-                    sum += vec4(localcolor * aStep, aStep);
-                    if (sum.a > 0.97) break;
-                }
-            }
+    float depth = 900.0;
+    float stepSize = 110.0;
+    for (int i = 0; i < 110 && depth < FAR; i++) {
+        vec3 ray = campos + fragAt * depth;
+        if (ray.y < 0.0 || ray.y > CLOUD_TOP) break; // the camera is always inside the layer
+        float alpha = smoothstep(0.53, 0.93, fbm(ray * 0.00036, stepSize));
+        // Thin out near the player, at the layer's top and bottom, and far away.
+        alpha *= smoothstep(900.0, 4000.0, depth) * (1.0 - smoothstep(FAR * 0.55, FAR, depth)) *
+            smoothstep(0.0, 1500.0, ray.y) * smoothstep(0.0, 2500.0, CLOUD_TOP - ray.y);
+        if (alpha > 0.001) {
+            vec3 localcolor = mix(vec3(1.1, 1.05, 1.0), vec3(0.3, 0.3, 0.2), alpha);
+            // Opacity per 200 units of travel, as in the original's fixed step.
+            float a = (1.0 - sum.a) * (1.0 - pow(1.0 - min(alpha, 0.99), stepSize / 200.0));
+            sum += vec4(localcolor * a, a);
+            if (sum.a > 0.98) break;
         }
+        depth += stepSize;
+        stepSize *= 1.024;
     }
 
     float alpha = smoothstep(0.7, 1.0, sum.a);
@@ -99,7 +88,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     col += 0.47 * vec3(1.6, 1.4, 1.0) * pow(sundot, 350.0) * sunPulse;
     col += 0.4 * vec3(0.8, 0.9, 1.0) * pow(sundot, 2.0);
 
-    sum.rgb -= 0.6 * vec3(0.8, 0.75, 0.7) * pow(sundot, 13.0) * alpha;
+    // Clouds in front of the sun darken a little; more than this draws white rims around them.
+    sum.rgb -= 0.18 * vec3(0.8, 0.75, 0.7) * pow(sundot, 13.0) * smoothstep(0.3, 1.0, sum.a);
     sum.rgb += 0.2 * vec3(1.3, 1.2, 1.0) * pow(sundot, 5.0) * (1.0 - alpha) * sunPulse;
 
     col = mix(col, sum.rgb, clamp(sum.a, 0.0, 1.0));

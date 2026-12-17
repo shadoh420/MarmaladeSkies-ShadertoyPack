@@ -9,6 +9,8 @@ Community Shadertoy conversions for [MarmaladeSkies](https://github.com/shadoh42
 1. Copy any `.frag` files into your Tribes `plugins\MarmaladeSkies\` folder.
 2. Start Tribes 1.40 (or run `MarmaladeSkies::Reload();` in-game).
 
+Use MarmaladeSkies 0.7.0 or newer. Older versions draw these skies at a low, fixed resolution.
+
 ## Shaders & Attribution
 
 All shaders are derivative works adapted from Shadertoy under **CC-BY-NC-SA-4.0** (modified for Tribes 3D `vRay` projection, performance, horizon fog, and audio reactivity):
