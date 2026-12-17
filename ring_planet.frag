@@ -4,15 +4,10 @@
 // License: CC-BY-NC-SA-4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/)
 // Modifications for MarmaladeSkies: wired to native 360-degree Tribes 3D camera ray (vRay),
 // positioned planet overhead in the sky with proper front/back ray guards, fwidth AA for
-// sniper zoom, subtle audio reactivity, and Tribes horizon fog blending.
+// sniper zoom, subtle audio reactivity, and Tribes horizon fog blending. The original's
+// back-and-forth camera became a still view of a planet that always turns the same way.
 
-float cameraTime() {
-    float t = iTime * 0.5 + uMidTime * 0.15;
-    float u = 6.5 - abs(mod(t + 0.25, 13.0) - 6.5);
-    float easeIn = max(0.0, 0.25 - u);
-    float easeOut = max(0.0, u - 6.25);
-    return u + easeIn * easeIn - easeOut * easeOut;
-}
+const float PI = 3.14159265;
 
 const vec3 solar = vec3(1.0, 0.868, 0.685), frost = vec3(0.28, 0.51, 0.91);
 
@@ -113,8 +108,8 @@ vec2 whirl(vec2 p, vec2 center, vec2 radius, float turn) {
     return center + radius * (rot(turn * exp(-0.78 * dot(q, q))) * q);
 }
 
-vec3 atmosphere(vec3 normal, float t) {
-    vec2 p = vec2(atan(normal.x, normal.z) + 0.043 * t, normal.y);
+// t drives the slow churn of the bands and storms. p.x is the longitude.
+vec3 gasAt(vec2 p, float t) {
     float speed = 0.046 * sin(17.0 * p.y + 1.2) + 0.033 * sin(33.0 * p.y - 3.0);
     p.x += speed * t * 0.097;
     p = whirl(p, vec2(-0.08, 0.337), vec2(0.19, 0.093), -4.4 + 0.19 * t);
@@ -137,13 +132,25 @@ vec3 atmosphere(vec3 normal, float t) {
     return albedo * (1.0 + 0.22 * whorls + 0.24 * l);
 }
 
+// `turn` is 0..1 over one rotation, and everything here repeats exactly with it.
+vec3 atmosphere(vec3 normal, float turn) {
+    float churn = 3.25 + 3.0 * sin(2.0 * PI * turn);
+    float lon = mod(atan(normal.x, normal.z) + 2.0 * PI * turn + PI, 2.0 * PI) - PI;
+    vec3 gas = gasAt(vec2(lon, normal.y), churn);
+    // The pattern does not wrap around by itself: blend both ends where they meet.
+    float seam = 0.5 * smoothstep(PI - 0.6, PI, abs(lon));
+    if (seam > 0.0)
+        gas = mix(gas, gasAt(vec2(lon - 2.0 * PI * sign(lon), normal.y), churn), seam);
+    return gas;
+}
+
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec3 d = normalize(vRay);
     // Convert Tribes Z-up ray into Y-up space.
     vec3 rdWorld = normalize(vec3(d.x, d.z, -d.y));
 
-    float ct = cameraTime();
-    float s = ct / 6.5;
+    float turn = fract(iTime / 180.0 + uMidTime / 900.0);
+    const float s = 0.35; // position along the original's camera path
     float yaw = mix(-0.34, 0.611, s), elev = 0.421 - 0.292 * s;
     vec3 o = vec3(sin(yaw) * cos(elev), sin(elev), cos(yaw) * cos(elev));
     vec3 right = vec3(cos(yaw), 0.0, -sin(yaw)), up = cross(o, right);
@@ -181,7 +188,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
         vec3 n = normalize(ro + tp * rd);
         float mu = dot(n, sun);
         float limb = sat(-dot(n, rd));
-        vec3 gas = atmosphere(n, ct);
+        vec3 gas = atmosphere(n, turn);
         float shadow = 1.0;
         if (n.y < 0.0) {
             float r = length(n - sun * n.y / sun.y);
