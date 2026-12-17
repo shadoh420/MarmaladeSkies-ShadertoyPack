@@ -1,8 +1,8 @@
 # MarmaladeSkies-ShadertoyPack
 
-Community Shadertoy conversions for [MarmaladeSkies](https://github.com/shadoh420/MarmaladeSkies) (Tribes 1.40), adapted to native 360° 3D Tribes camera rays (`vRay`), horizon fog blending, and subtle audio reactivity.
+Community Shadertoy conversions for [MarmaladeSkies](https://github.com/shadohT1/MarmaladeSkies) (Tribes 1.40), adapted to native 360° 3D Tribes camera rays (`vRay`), horizon fog blending, and subtle audio reactivity.
 
-[Watch showcase video (`shadertoy.mp4`)](https://github.com/shadoh420/MarmaladeSkies-ShadertoyPack/raw/main/shadertoy.mp4)
+[Watch showcase video (`shadertoy.mp4`)](https://github.com/shadohT1/MarmaladeSkies-ShadertoyPack/raw/main/shadertoy.mp4)
 
 ## Install
 
