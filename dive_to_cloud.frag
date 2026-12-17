@@ -88,7 +88,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     col += 0.47 * vec3(1.6, 1.4, 1.0) * pow(sundot, 350.0) * sunPulse;
     col += 0.4 * vec3(0.8, 0.9, 1.0) * pow(sundot, 2.0);
 
-    sum.rgb -= 0.6 * vec3(0.8, 0.75, 0.7) * pow(sundot, 13.0) * alpha;
+    // Clouds in front of the sun darken a little; more than this draws white rims around them.
+    sum.rgb -= 0.18 * vec3(0.8, 0.75, 0.7) * pow(sundot, 13.0) * smoothstep(0.3, 1.0, sum.a);
     sum.rgb += 0.2 * vec3(1.3, 1.2, 1.0) * pow(sundot, 5.0) * (1.0 - alpha) * sunPulse;
 
     col = mix(col, sum.rgb, clamp(sum.a, 0.0, 1.0));
